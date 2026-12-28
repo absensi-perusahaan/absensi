@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Absensi Perusahaan</title>
+  <style>
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background-color: #f4f6f9;
+      margin: 0;
+      padding: 20px;
+      display: flex;
+      justify-content: center;
+    }
+    .container {
+      background: #ffffff;
+      max-width: 450px;
+      width: 100%;
+      padding: 25px;
+      border-radius: 12px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    }
+    h2 {
+      text-align: center;
+      color: #1f2937;
+      margin-top: 0;
+    }
+    label {
+      display: block;
+      margin-top: 15px;
+      font-weight: 600;
+      color: #374151;
+      font-size: 14px;
+    }
+    select, input, textarea {
+      width: 100%;
+      padding: 10px;
+      margin-top: 6px;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      box-sizing: border-box;
+      font-size: 15px;
+    }
+    .camera-box {
+      margin-top: 10px;
+      background: #f9fafb;
+      border: 2px dashed #cbd5e1;
+      border-radius: 8px;
+      padding: 12px;
+      text-align: center;
+    }
+    video, img {
+      width: 100%;
+      border-radius: 8px;
+      display: none;
+    }
+    .mirror {
+      transform: scaleX(-1);
+    }
+    .btn-group {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .btn {
+      width: 100%;
+      padding: 12px;
+      margin-top: 10px;
+      border: none;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    .btn-front { background-color: #2563eb; color: white; }
+    .btn-back { background-color: #4b5563; color: white; }
+    .btn-snap { background-color: #d97706; color: white; display: none; }
+    .btn-submit { background-color: #16a34a; color: white; }
+    .btn-submit:disabled { background-color: #9ca3af; cursor: not-allowed; }
+    #statusPesan {
+      margin-top: 15px;
+      padding: 12px;
+      border-radius: 8px;
+      display: none;
+      font-size: 14px;
+      text-align: center;
+    }
+    .sukses { background-color: #dcfce7; color: #166534; border: 1px solid #86efac; }
+    .gagal { background-color: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+    .info-gps { font-size: 12px; color: #6b7280; margin-top: 8px; text-align: center; }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <h2>Absensi Perusahaan</h2>
+
+  <label for="nama">Pilih Nama Karyawan</label>
+  <select id="nama" required>
+    <option value="">-- Pilih Nama Anda --</option>
+    <option value="Muhammad Farras Taqy">Muhammad Farras Taqy</option>
+    <option value="Rizki Pratama">Rizki Pratama</option>
+    <option value="Andika Pratama">Andika Pratama</option>
+    <option value="Noviko Ferry">Noviko Ferry</option>
+  </select>
+
+  <label for="pin">PIN Karyawan</label>
+  <input type="password" id="pin" inputmode="numeric" placeholder="Masukkan PIN Anda" required>
+
+  <label for="jenis">Jenis Kehadiran</label>
+  <select id="jenis">
+    <option value="Absen Masuk">Absen Masuk</option>
+    <option value="Absen Pulang">Absen Pulang</option>
+    <option value="Sakit">Sakit</option>
+    <option value="Izin">Izin</option>
+  </select>
+
+  <label for="catatan">Catatan / Keterangan (Opsional / Wajib jika Sakit/Izin)</label>
+  <textarea id="catatan" rows="2" placeholder="Tulis keterangan jika perlu..."></textarea>
+
+  <label>Foto Kehadiran Realtime (Wajib)</label>
+  <div class="camera-box">
+    <p id="camPlaceholder" style="color:#6b7280; font-size:13px;">Pilih kamera depan atau belakang di bawah untuk mengambil foto langsung.</p>
+    <video id="video" autoplay playsinline></video>
+    <canvas id="canvas" style="display:none;"></canvas>
+    <img id="hasilFoto" alt="Hasil Foto">
+  </div>
+
+  <div class="btn-group">
+    <button type="button" class="btn btn-front" onclick="konfirmasiBukaKamera('user')">Kamera Depan</button>
+    <button type="button" class="btn btn-back" onclick="konfirmasiBukaKamera('environment')">Kamera Belakang</button>
+  </div>
+
+  <button type="button" class="btn btn-snap" id="btnJepret" onclick="jepretFoto()">Jepret Foto Sekarang</button>
+  <button type="button" class="btn btn-submit" id="btnKirim" onclick="kirimAbsensi()" disabled>Kirim Absensi (Ambil Foto Dulu)</button>
+
+  <div class="info-gps" id="infoGps">Mendeteksi lokasi GPS...</div>
+  <div id="statusPesan"></div>
+</div>
+
+<script>
+  // GANTI URL DI BAWAH INI DENGAN URL WEB APP APPS SCRIPT ANDA (/exec)
+  const URL_APPS_SCRIPT = "https://script.google.com/macros/s/AKfycbxc8J_tOs_Y2nX3A8KvpbfqKXSQjPrBxnLqPtlepxGQ2fBP6D28QvbU4U6p_xcTtKZ_/exec";
+
+  let streamKamera = null;
+  let fotoBase64 = "";
+  let koordinatLat = null;
+  let koordinatLon = null;
+  let modeKameraAktif = "user";
+
+  window.onload = function() {
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        function(pos) {
+          koordinatLat = pos.coords.latitude;
+          koordinatLon = pos.coords.longitude;
+          document.getElementById('infoGps').innerText = "GPS Aktif (" + koordinatLat.toFixed(5) + ", " + koordinatLon.toFixed(5) + ")";
+        },
+        function(err) {
+          document.getElementById('infoGps').innerText = "Gagal mendeteksi GPS. Aktifkan izin lokasi di browser!";
+          document.getElementById('infoGps').style.color = "#dc2626";
+        },
+        { enableHighAccuracy: true }
+      );
+    } else {
+      document.getElementById('infoGps').innerText = "Browser tidak mendukung GPS.";
+    }
+  };
+  function konfirmasiBukaKamera(mode) {
+    const labelKamera = (mode === 'user') ? 'Kamera Depan (Selfie)' : 'Kamera Belakang';
+    const setuju = confirm("Aplikasi absensi meminta izin untuk mengakses " + labelKamera + " perangkat Anda. Izinkan sekarang?");
+    
+    if (setuju) {
+      modeKameraAktif = mode;
+      bukaKameraLive(mode);
+    }
+  }
+
+  async function bukaKameraLive(mode) {
+    if (streamKamera) {
+      streamKamera.getTracks().forEach(track => track.stop());
+    }
+
+    const video = document.getElementById('video');
+    const hasilFoto = document.getElementById('hasilFoto');
+
+    try {
+      // Mencoba akses kamera spesifik (depan/belakang)
+      streamKamera = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: mode },
+        audio: false
+      });
+      tampilkanStream(video, hasilFoto, mode);
+    } catch (err) {
+      try {
+        // Cadangan untuk laptop/PC yang hanya memiliki 1 kamera standar
+        streamKamera = await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: false
+        });
+        tampilkanStream(video, hasilFoto, mode);
+      } catch (err2) {
+        alert("Gagal mengakses kamera (" + err2.name + "). Pastikan Anda mengizinkan akses kamera di browser (tidak diperbolehkan unggah foto dari folder/galeri).");
+      }
+    }
+  }
+
+  function tampilkanStream(video, hasilFoto, mode) {
+    video.srcObject = streamKamera;
+    video.style.display = "block";
+    if (mode === 'user') {
+      video.classList.add('mirror');
+    } else {
+      video.classList.remove('mirror');
+    }
+    hasilFoto.style.display = "none";
+    document.getElementById('camPlaceholder').style.display = "none";
+    document.getElementById('btnJepret').style.display = "block";
+  }
+
+  function jepretFoto() {
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const hasilFoto = document.getElementById('hasilFoto');
+
+    const lebar = 480;
+    const tinggi = (video.videoHeight / video.videoWidth) * lebar;
+    canvas.width = lebar;
+    canvas.height = tinggi;
+
+    const ctx = canvas.getContext('2d');
+    if (modeKameraAktif === 'user') {
+      ctx.translate(lebar, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(video, 0, 0, lebar, tinggi);
+
+    fotoBase64 = canvas.toDataURL('image/jpeg', 0.8);
+    hasilFoto.src = fotoBase64;
+    hasilFoto.style.display = "block";
+    video.style.display = "none";
+
+    if (streamKamera) {
+      streamKamera.getTracks().forEach(track => track.stop());
+    }
+
+    document.getElementById('btnJepret').style.display = "none";
+    const btnKirim = document.getElementById('btnKirim');
+    btnKirim.disabled = false;
+    btnKirim.innerText = "Kirim Absensi Sekarang";
+  }
+
+  async function kirimAbsensi() {
+    const nama = document.getElementById('nama').value;
+    const pin = document.getElementById('pin').value;
+    const jenis = document.getElementById('jenis').value;
+    const catatan = document.getElementById('catatan').value;
+    const btnKirim = document.getElementById('btnKirim');
+    const statusBox = document.getElementById('statusPesan');
+
+    if (!nama || !pin) {
+      alert("Harap pilih Nama dan isi PIN terlebih dahulu!");
+      return;
+    }
+    if (!fotoBase64) {
+      alert("Harap ambil foto selfie realtime terlebih dahulu!");
+      return;
+    }
+    if (koordinatLat === null || koordinatLon === null) {
+      alert("Lokasi GPS belum ditemukan. Pastikan GPS aktif dan muat ulang halaman.");
+      return;
+    }
+
+    btnKirim.disabled = true;
+    btnKirim.innerText = "Mengirim data & foto...";
+    statusBox.style.display = "none";
+
+    const payload = {
+      nama: nama,
+      pin: pin,
+      jenis: jenis,
+      catatan: catatan,
+      lat: koordinatLat,
+      lon: koordinatLon,
+      foto: fotoBase64
+    };
+
+    try {
+      const response = await fetch(URL_APPS_SCRIPT, {
+        method: "POST",
+        headers: {
+          "Content-Type": "text/plain;charset=utf-8"
+        },
+        body: JSON.stringify(payload)
+      });
+
+      const respon = await response.json();
+      statusBox.style.display = "block";
+      statusBox.innerText = respon.pesan;
+
+      if (respon.status === "sukses") {
+        statusBox.className = "sukses";
+        btnKirim.innerText = "Absensi Terkirim";
+        document.getElementById('pin').value = "";
+        document.getElementById('catatan').value = "";
+      } else {
+        statusBox.className = "gagal";
+        btnKirim.disabled = false;
+        btnKirim.innerText = "Coba Kirim Lagi";
+      }
+    } catch (err) {
+      statusBox.style.display = "block";
+      statusBox.className = "gagal";
+      statusBox.innerText = "Terjadi kesalahan koneksi: " + err.message;
+      btnKirim.disabled = false;
+      btnKirim.innerText = "Coba Kirim Lagi";
+    }
+  }
+</script>
+
+</body>
+</html>
